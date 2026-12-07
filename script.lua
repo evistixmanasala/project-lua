@@ -1,6 +1,8 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+local SoundService = game:GetService("SoundService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -87,7 +89,7 @@ screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.fromOffset(350, 390)
+mainFrame.Size = UDim2.fromOffset(350, 490)
 mainFrame.Position = UDim2.new(0.5, -175, 0.5, -195)
 mainFrame.BackgroundColor3 = Color3.fromRGB(25, 27, 35)
 mainFrame.BorderSizePixel = 0
@@ -271,6 +273,18 @@ local instructions = makeLabel(
 instructions.TextColor3 = Color3.fromRGB(165, 170, 185)
 instructions.TextYAlignment = Enum.TextYAlignment.Top
 
+local wispButton = makeButton(
+    homePage, "WISP FINDER: OFF",
+    UDim2.new(1, 0, 0, 38),
+    UDim2.fromOffset(0, 290)
+)
+
+local portalNotificationButton = makeButton(
+    homePage, "PORTAL NOTIFICATION: OFF",
+    UDim2.new(1, 0, 0, 38),
+    UDim2.fromOffset(0, 336)
+)
+
 --========================================================
 -- SETTINGS PAGE
 --========================================================
@@ -424,7 +438,7 @@ minimizeButton.MouseButton1Click:Connect(function()
 
     mainFrame.Size = minimized
         and UDim2.fromOffset(350, 40)
-        or UDim2.fromOffset(350, 390)
+        or UDim2.fromOffset(350, 490)
 
     minimizeButton.Text = minimized and "+" or "—"
 end)
@@ -714,6 +728,202 @@ speedUp.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
+-- WISP FINDER
+--========================================================
+
+local wispEnabled = false
+local wispEffects = {}
+local wispChildAddedConnection
+
+local highlightSoundId = "rbxassetid://1837635111"
+local beamSoundId = "rbxassetid://12222030"
+
+local function removeWispEffect(wisp)
+    local effect = wispEffects[wisp]
+    if not effect then return end
+
+    for _, instance in ipairs(effect.instances) do
+        if instance and instance.Parent then
+            instance:Destroy()
+        end
+    end
+
+    wispEffects[wisp] = nil
+end
+
+local function clearWispEffects()
+    for wisp in pairs(wispEffects) do
+        removeWispEffect(wisp)
+    end
+end
+
+local function addWispEffect(wisp)
+    if not wispEnabled or destroyed then return end
+    if not wisp:IsA("BasePart") or wisp.Name ~= "ManaWisp" then return end
+    if wispEffects[wisp] then return end
+
+    local character, humanoid, root = getCharacter()
+    if not character or not root then return end
+
+    local effect = {instances = {}}
+    wispEffects[wisp] = effect
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "WispFinderHighlight"
+    highlight.FillColor = Color3.new(1, 0, 0)
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.Adornee = wisp
+    highlight.Parent = wisp
+    table.insert(effect.instances, highlight)
+
+    local attachment0 = Instance.new("Attachment")
+    attachment0.Name = "WispFinderPlayerAttachment"
+    attachment0.Parent = root
+    table.insert(effect.instances, attachment0)
+
+    local attachment1 = Instance.new("Attachment")
+    attachment1.Name = "WispFinderWispAttachment"
+    attachment1.Parent = wisp
+    table.insert(effect.instances, attachment1)
+
+    local beam = Instance.new("Beam")
+    beam.Name = "WispFinderBeam"
+    beam.Attachment0 = attachment0
+    beam.Attachment1 = attachment1
+    beam.Color = ColorSequence.new(Color3.new(0, 1, 0))
+    beam.Width0 = 0.2
+    beam.Width1 = 0.2
+    beam.FaceCamera = true
+    beam.Parent = root
+    table.insert(effect.instances, beam)
+
+    local highlightSound = Instance.new("Sound")
+    highlightSound.SoundId = highlightSoundId
+    highlightSound.Volume = 1
+    highlightSound.Parent = root
+    highlightSound:Play()
+    table.insert(effect.instances, highlightSound)
+    game:GetService("Debris"):AddItem(highlightSound, 2)
+
+    local beamSound = Instance.new("Sound")
+    beamSound.SoundId = beamSoundId
+    beamSound.Volume = 1
+    beamSound.Parent = root
+    beamSound:Play()
+    table.insert(effect.instances, beamSound)
+    game:GetService("Debris"):AddItem(beamSound, 2)
+
+    connect(wisp.Destroying, function()
+        removeWispEffect(wisp)
+    end)
+end
+
+local function setWispFinderEnabled(value)
+    wispEnabled = value
+
+    if wispEnabled then
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and obj.Name == "ManaWisp" then
+                addWispEffect(obj)
+            end
+        end
+
+        if not wispChildAddedConnection then
+            wispChildAddedConnection = connect(workspace.DescendantAdded, function(obj)
+                if wispEnabled and obj:IsA("BasePart") and obj.Name == "ManaWisp" then
+                    addWispEffect(obj)
+                end
+            end)
+        end
+    else
+        if wispChildAddedConnection then
+            wispChildAddedConnection:Disconnect()
+            wispChildAddedConnection = nil
+        end
+
+        clearWispEffects()
+    end
+
+    setButtonState(wispButton, "WISP FINDER", wispEnabled)
+end
+
+wispButton.MouseButton1Click:Connect(function()
+    setWispFinderEnabled(not wispEnabled)
+end)
+
+--========================================================
+-- PORTAL NOTIFICATION
+--========================================================
+
+local portalNotificationEnabled = false
+local portalCooldown = false
+local PORTAL_COOLDOWN_DURATION = 30
+local portalTriggerWords = {"Something feels off..."}
+
+local portalSound = Instance.new("Sound")
+portalSound.Name = "PortalNotificationSiren"
+portalSound.SoundId = "rbxassetid://8584754036"
+portalSound.Volume = 10
+portalSound.Looped = true
+portalSound.Parent = SoundService
+
+local function containsPortalTriggerWord(messageText)
+    local lowerMessage = string.lower(messageText or "")
+
+    for _, word in ipairs(portalTriggerWords) do
+        if string.find(lowerMessage, string.lower(word), 1, true) then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function setPortalNotificationEnabled(value)
+    portalNotificationEnabled = value
+
+    if not portalNotificationEnabled then
+        if portalSound.IsPlaying then
+            portalSound:Stop()
+        end
+        portalCooldown = false
+    end
+
+    setButtonState(
+        portalNotificationButton,
+        "PORTAL NOTIFICATION",
+        portalNotificationEnabled
+    )
+end
+
+connect(TextChatService.MessageReceived, function(message)
+    if destroyed or not portalNotificationEnabled then return end
+
+    -- Ignore messages sent by the local player.
+    if message.TextSource and message.TextSource.UserId == player.UserId then
+        return
+    end
+
+    if portalCooldown then return end
+
+    if containsPortalTriggerWord(message.Text) then
+        portalCooldown = true
+        portalSound:Play()
+
+        task.delay(PORTAL_COOLDOWN_DURATION, function()
+            if portalSound and portalSound.Parent then
+                portalSound:Stop()
+            end
+            portalCooldown = false
+        end)
+    end
+end)
+
+portalNotificationButton.MouseButton1Click:Connect(function()
+    setPortalNotificationEnabled(not portalNotificationEnabled)
+end)
+
+--========================================================
 -- KEY INPUT
 --========================================================
 
@@ -849,6 +1059,8 @@ end)
 setButtonState(respawnButton, "AUTO RESPAWN", false)
 setButtonState(flyButton, "FLY", false)
 setButtonState(dashButton, "ENHANCED DASH", false)
+setButtonState(wispButton, "WISP FINDER", false)
+setButtonState(portalNotificationButton, "PORTAL NOTIFICATION", false)
 
 --========================================================
 -- CLEANUP FUNCTION
@@ -859,11 +1071,17 @@ local function cleanup()
     destroyed = true
 
     stopFlying()
+    setWispFinderEnabled(false)
+    setPortalNotificationEnabled(false)
 
     for _, connection in ipairs(connections) do
         if connection.Connected then
             connection:Disconnect()
         end
+    end
+
+    if portalSound and portalSound.Parent then
+        portalSound:Destroy()
     end
 
     if screenGui and screenGui.Parent then
