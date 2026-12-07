@@ -3,6 +3,7 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 local SoundService = game:GetService("SoundService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -47,6 +48,8 @@ end
 local flyEnabled = false
 local dashEnabled = false
 local autoRespawnEnabled = false
+local keySequenceEnabled = false
+local keySequenceRunId = 0
 
 local flySpeed = 100
 local SPEED_CHANGE = 20
@@ -89,8 +92,8 @@ screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.fromOffset(350, 490)
-mainFrame.Position = UDim2.new(0.5, -175, 0.5, -195)
+mainFrame.Size = UDim2.fromOffset(350, 540)
+mainFrame.Position = UDim2.new(0.5, -175, 0.5, -270)
 mainFrame.BackgroundColor3 = Color3.fromRGB(25, 27, 35)
 mainFrame.BorderSizePixel = 0
 mainFrame.Parent = screenGui
@@ -283,6 +286,12 @@ local portalNotificationButton = makeButton(
     homePage, "PORTAL NOTIFICATION: OFF",
     UDim2.new(1, 0, 0, 38),
     UDim2.fromOffset(0, 336)
+)
+
+local keySequenceButton = makeButton(
+    homePage, "KEY SEQUENCE: OFF",
+    UDim2.new(1, 0, 0, 38),
+    UDim2.fromOffset(0, 382)
 )
 
 --========================================================
@@ -924,6 +933,93 @@ portalNotificationButton.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
+-- REPEATING KEY SEQUENCE
+--========================================================
+
+local sequenceKeys = {
+    Enum.KeyCode.One,
+    Enum.KeyCode.Three,
+    Enum.KeyCode.Four,
+    Enum.KeyCode.Five,
+    Enum.KeyCode.Six,
+    Enum.KeyCode.Seven,
+    Enum.KeyCode.Two
+}
+
+local SEQUENCE_KEY_GAP = 2
+local SEQUENCE_REPEAT_INTERVAL = 15
+
+local function waitForSequence(seconds, runId)
+    local elapsed = 0
+
+    while elapsed < seconds do
+        if destroyed or not keySequenceEnabled or keySequenceRunId ~= runId then
+            return false
+        end
+
+        local step = math.min(0.1, seconds - elapsed)
+        task.wait(step)
+        elapsed += step
+    end
+
+    return not destroyed and keySequenceEnabled and keySequenceRunId == runId
+end
+
+local function setKeySequenceEnabled(value)
+    keySequenceEnabled = value
+    keySequenceRunId += 1
+    local thisRunId = keySequenceRunId
+
+    setButtonState(keySequenceButton, "KEY SEQUENCE", keySequenceEnabled)
+
+    if not keySequenceEnabled then
+        return
+    end
+
+    task.spawn(function()
+        while not destroyed and keySequenceEnabled and keySequenceRunId == thisRunId do
+            local cycleStarted = os.clock()
+
+            for index, keyCode in ipairs(sequenceKeys) do
+                if destroyed or not keySequenceEnabled or keySequenceRunId ~= thisRunId then
+                    return
+                end
+
+                -- Tap the selected number key.
+                local ok, err = pcall(function()
+                    VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+                    task.wait(0.05)
+                    VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+                end)
+
+                if not ok then
+                    warn("Key Sequence could not send input: " .. tostring(err))
+                    setKeySequenceEnabled(false)
+                    return
+                end
+
+                -- Wait two seconds between keys, but not after the final key.
+                if index < #sequenceKeys then
+                    if not waitForSequence(SEQUENCE_KEY_GAP, thisRunId) then
+                        return
+                    end
+                end
+            end
+
+            -- Start each new sequence 15 seconds after the previous one began.
+            local remaining = SEQUENCE_REPEAT_INTERVAL - (os.clock() - cycleStarted)
+            if remaining > 0 and not waitForSequence(remaining, thisRunId) then
+                return
+            end
+        end
+    end)
+end
+
+keySequenceButton.MouseButton1Click:Connect(function()
+    setKeySequenceEnabled(not keySequenceEnabled)
+end)
+
+--========================================================
 -- KEY INPUT
 --========================================================
 
@@ -1061,6 +1157,7 @@ setButtonState(flyButton, "FLY", false)
 setButtonState(dashButton, "ENHANCED DASH", false)
 setButtonState(wispButton, "WISP FINDER", false)
 setButtonState(portalNotificationButton, "PORTAL NOTIFICATION", false)
+setButtonState(keySequenceButton, "KEY SEQUENCE", false)
 
 --========================================================
 -- CLEANUP FUNCTION
@@ -1073,6 +1170,7 @@ local function cleanup()
     stopFlying()
     setWispFinderEnabled(false)
     setPortalNotificationEnabled(false)
+    setKeySequenceEnabled(false)
 
     for _, connection in ipairs(connections) do
         if connection.Connected then
