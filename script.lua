@@ -1,10 +1,3 @@
-
---========================================================
--- ALL-IN-ONE ROBLOX CONTROL PANEL
--- Auto Respawn | Fly | Enhanced Dash
--- StarterPlayer > StarterPlayerScripts
---========================================================
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
